@@ -54,6 +54,10 @@ DOMAIN_MAP: dict[str, AppType] = {
     "amazonaws.com":         AppType.AMAZON,
     "cloudfront.net":        AppType.AMAZON,
     "awsstatic.com":         AppType.AMAZON,
+    "amazon.in":             AppType.AMAZON,
+    "amazon-adsystem.com":   AppType.AMAZON,
+    "amazon.dev":            AppType.AMAZON,
+    "a2z.com":               AppType.AMAZON,
     "aws":                   AppType.AMAZON,
 
     # ── Meta / Facebook ───────────────────────────────────────
@@ -144,6 +148,8 @@ DOMAIN_MAP: dict[str, AppType] = {
     "amplitude.com":         AppType.ANALYTICS,
     "contentsquare.net":     AppType.ANALYTICS,
     "knotch.it":             AppType.ANALYTICS,
+    "exelator.com":          AppType.ANALYTICS,
+    "mookie1.com":           AppType.ANALYTICS,
 
     # ── Sentry (Error Tracking) ──────────────────────────────
     "sentry.io":             AppType.SENTRY,
@@ -553,27 +559,30 @@ class ClassificationService:
         Classify a packet by domain, IP, or port.
         
         Priority:
-        1. Flow cache lookup (bidirectional session memory)
-        2. Domain-based classification
+        1. Domain-based classification (SNI / Host / DNS, overrides cache)
+        2. Flow cache lookup (bidirectional session memory)
         3. Local infrastructure handling
         4. IP-based classification (exact, then prefix)
         5. Port-based fallback
         6. Private IP detection (INTERNAL)
         7. UNKNOWN
         """
-        # ── Step 0: Flow cache lookup (Problem 3) ──────────────────
-        if src_ip and dst_ip and src_port and dst_port:
-            flow_key = self._get_flow_key(src_ip, dst_ip, src_port, dst_port)
-            cached = _flow_cache.get(flow_key)
-            if cached:
-                return cached
-
-        # ── Step 1: Domain-based classification ────────────────────
+        # ── Step 0: Domain-based classification ────────────────────
+        # Domain (SNI / HTTP Host / DNS) is the strongest signal, so it runs
+        # BEFORE the flow cache. Otherwise a port-fallback guess cached from the
+        # SYN packet (e.g. 443 -> HTTPS) would hide the SNI of the ClientHello.
         if domain:
             result = self._classify_by_domain(domain)
             if result is not AppType.UNKNOWN:
                 self._cache_flow(src_ip, dst_ip, src_port, dst_port, result)
                 return result
+
+        # ── Step 1: Flow cache lookup (Problem 3) ──────────────────
+        if src_ip and dst_ip and src_port and dst_port:
+            flow_key = self._get_flow_key(src_ip, dst_ip, src_port, dst_port)
+            cached = _flow_cache.get(flow_key)
+            if cached:
+                return cached
 
         # ── Step 2: Local-to-local detection ───────────────────────
         if src_ip and dst_ip and src_ip == dst_ip:
