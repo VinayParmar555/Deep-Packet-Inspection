@@ -1,3 +1,4 @@
+import zlib
 from typing import List
 from app.schema.packet_schema import PacketSchema
 from app.services.fast_path import FastPathProcessor
@@ -56,14 +57,19 @@ class DispatcherService:
         return "DROPPED"
 
     def _select_processor(self, packet: PacketSchema) -> int:
-        key = (
-            f"{packet.tuple.src_ip}:"
-            f"{packet.tuple.src_port}:"
-            f"{packet.tuple.dst_ip}:"
-            f"{packet.tuple.dst_port}:"
-            f"{packet.tuple.protocol}"
-        )
-        return hash(key) % self.num_processors
+        t = packet.tuple
+
+        # Sort the two endpoints so both directions of a connection build the
+        # same key (same idea as ConnectionTracker._key). A request and its
+        # reply therefore always go to the same worker.
+        endpoint_a = f"{t.src_ip}:{t.src_port}"
+        endpoint_b = f"{t.dst_ip}:{t.dst_port}"
+        low, high = sorted((endpoint_a, endpoint_b))
+        key = f"{low}|{high}|{t.protocol.value}"
+
+        # crc32 is stable across runs. Python's built-in hash() of a string is
+        # randomised on every process start, so routing would change on restart.
+        return zlib.crc32(key.encode()) % self.num_processors
 
     def get_dispatch_stats(self) -> dict:
         worker_stats = []

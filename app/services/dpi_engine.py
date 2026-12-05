@@ -124,6 +124,12 @@ class DPIEngine:
     async def unblock_app(self, app: str):
         await self.rule_service.unblock_app(app)
 
+    async def block_port(self, port: int):
+        await self.rule_service.block_port(port)
+
+    async def unblock_port(self, port: int):
+        await self.rule_service.unblock_port(port)
+
     # ==========================================================
     # Reporting
     # ==========================================================
@@ -154,7 +160,7 @@ class DPIEngine:
         }
 
     async def get_dispatch_stats(self) -> dict:
-        return await self.dispatcher.get_dispatch_stats()
+        return self.dispatcher.get_dispatch_stats()
 
     async def get_blocked_domains(self):
         return await self.rule_service.get_blocked_domains()

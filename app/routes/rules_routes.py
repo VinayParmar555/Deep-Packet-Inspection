@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException
 from app.services.dpi_engine import DPIEngine
 from app.schema.connection_schema import AppType
 
-router = APIRouter(prefix="/rules", tags=["Rules"])
+router = APIRouter(prefix="/rules")
 
 _DOMAIN_RE = re.compile(r"^(\*\.)?(?:[a-zA-Z0-9-]{1,63}\.)+[a-zA-Z]{2,}$")
 
@@ -27,6 +27,14 @@ def _validate_app(app_name: str) -> str:
             detail=f"Unknown app '{app_name}'. Valid values: {sorted(valid)}",
         )
     return app_name.upper()
+
+def _validate_port(port: int) -> int:
+    if not 1 <= port <= 65535:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid port: {port}. Must be between 1 and 65535",
+        )
+    return port
 
 def create_router(engine: DPIEngine) -> APIRouter:
 
@@ -89,5 +97,25 @@ def create_router(engine: DPIEngine) -> APIRouter:
     @router.get("/app", tags=["Rules - App"])
     async def list_blocked_apps():
         return await engine.get_blocked_apps()
+
+    # =================================================
+    # 🔌 Port Rules
+    # =================================================
+
+    @router.post("/port/{port}", tags=["Rules - Port"])
+    async def block_port(port: int):
+        port = _validate_port(port)
+        await engine.block_port(port)
+        return {"message": f"port {port} blocked"}
+
+    @router.delete("/port/{port}", tags=["Rules - Port"])
+    async def unblock_port(port: int):
+        port = _validate_port(port)
+        await engine.unblock_port(port)
+        return {"message": f"port {port} unblocked"}
+
+    @router.get("/port", tags=["Rules - Port"])
+    async def list_blocked_ports():
+        return await engine.get_blocked_ports()
 
     return router

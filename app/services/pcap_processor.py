@@ -90,6 +90,7 @@ class PcapProcessor:
             flow.bytes += len(raw.data)
 
             # Step 4: Extract domain
+            domain_found = False
             if parsed.payload and len(parsed.payload) > 0:
                 domain = None
 
@@ -105,9 +106,12 @@ class PcapProcessor:
                 if domain:
                     flow.domain = domain
                     domains_detected.add(domain)
+                    domain_found = True
 
             # Step 5: Classify app
-            if flow.app_type == "UNKNOWN":
+            # First packet (SYN) is classified by IP/port only. Re-classify when this
+            # packet reveals a domain (SNI / Host / DNS) so the domain can override it.
+            if flow.app_type == "UNKNOWN" or domain_found:
                 app_type = self.classifier.classify_packet(
                     domain=flow.domain,
                     src_ip=flow.src_ip,

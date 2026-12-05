@@ -37,12 +37,4 @@ def create_router(engine: DPIEngine) -> APIRouter:
         """
         return await engine.get_rate_metrics()
 
-    @router.get("/stats/connections/metrics")
-    async def get_connection_metrics():
-        """
-        Get per-connection performance metrics including:
-        - duration, packets/sec, throughput for each active connection
-        """
-        return await engine.get_connection_metrics()
-
     return router
