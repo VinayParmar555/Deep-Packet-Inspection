@@ -179,7 +179,8 @@ class TestDPIEngine:
     @pytest.mark.asyncio
     async def test_get_dispatch_stats(self):
         engine, dispatcher, _, _ = make_engine()
-        dispatcher.get_dispatch_stats.return_value = {"total_dispatched": 5}
+        # get_dispatch_stats is synchronous on the real DispatcherService
+        dispatcher.get_dispatch_stats = MagicMock(return_value={"total_dispatched": 5})
         result = await engine.get_dispatch_stats()
         assert result["total_dispatched"] == 5
 

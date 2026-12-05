@@ -541,24 +541,40 @@ class TestFlowCache:
 class TestClassificationPriority:
     """Test the full priority order of classification."""
 
-    def test_flow_cache_beats_everything(self, svc):
-        """Cached flow result should be returned immediately."""
+    def test_flow_cache_used_when_no_domain(self, svc):
+        """Later packets of a flow (no domain) reuse the cached result."""
         ClassificationService.clear_flow_cache()
 
-        # First: classify as Google
+        # ClientHello: domain known -> GOOGLE, cached for the flow
         svc.classify_packet(
             domain="www.google.com",
             src_ip="192.168.1.100", dst_ip="172.217.0.100",
             src_port=49672, dst_port=443
         )
 
-        # Second: same flow, different domain — cache should win
+        # Later packet of the same flow, no domain -> served from cache
         result = svc.classify_packet(
-            domain="www.netflix.com",  # Would be NETFLIX without cache
             src_ip="192.168.1.100", dst_ip="172.217.0.100",
             src_port=49672, dst_port=443
         )
         assert result == AppType.GOOGLE
+
+    def test_domain_overrides_port_fallback_cache(self, svc):
+        """Regression: SYN is cached as HTTPS by port, ClientHello SNI must still win."""
+        ClassificationService.clear_flow_cache()
+        flow = dict(src_ip="203.0.113.5", dst_ip="203.0.113.10",
+                    src_port=50001, dst_port=443)
+
+        # SYN: no domain yet -> port fallback caches HTTPS
+        assert svc.classify_packet(**flow) == AppType.HTTPS
+
+        # ClientHello: SNI present -> must override the cached HTTPS
+        assert svc.classify_packet(domain="www.netflix.com", **flow) == AppType.NETFLIX
+
+        # Reply packet (reversed direction, no domain) -> NETFLIX, not HTTPS
+        reply = dict(src_ip="203.0.113.10", dst_ip="203.0.113.5",
+                     src_port=443, dst_port=50001)
+        assert svc.classify_packet(**reply) == AppType.NETFLIX
 
     def test_domain_beats_ip(self, svc):
         """Domain classification takes precedence over IP."""
@@ -697,3 +713,28 @@ class TestLocalInfrastructure:
             src_port=8080, dst_port=3000
         )
         assert result == AppType.LOCAL
+
+
+# ---------------------------------------------------------------------------
+# Domain mappings added from the new_traffic.pcap capture
+# ---------------------------------------------------------------------------
+
+class TestCapturedDomainMappings:
+    """Domains seen in new_traffic.pcap that used to fall back to HTTPS."""
+
+    @pytest.mark.parametrize("domain,expected", [
+        ("c.amazon-adsystem.com",                                  AppType.AMAZON),
+        ("aes.eu-south.ono.axp.amazon-adsystem.com",               AppType.AMAZON),
+        ("aax-eu-zaz.amazon.in",                                   AppType.AMAZON),
+        ("api.stores.eu-south-2.prod.paets.advertising.amazon.dev", AppType.AMAZON),
+        ("loadus.exelator.com",                                    AppType.ANALYTICS),
+        ("odr.mookie1.com",                                        AppType.ANALYTICS),
+    ])
+    def test_captured_domains(self, svc, domain, expected):
+        ClassificationService.clear_flow_cache()
+        assert svc.classify_packet(domain=domain) == expected
+
+    def test_lookalike_domain_not_matched(self, svc):
+        """Suffix match must respect the dot boundary."""
+        ClassificationService.clear_flow_cache()
+        assert svc._classify_by_domain("notamazon.in") == AppType.UNKNOWN
