@@ -90,7 +90,9 @@ class DPIEngine:
             return IngestResponse(status="dropped")
 
         # ---- Classify if needed ----
-        if conn.state != ConnectionState.CLASSIFIED:
+        # The first packet (SYN) carries no domain, so also re-classify once the
+        # SNI / Host / DNS name shows up; otherwise conn.sni stays empty forever.
+        if conn.state != ConnectionState.CLASSIFIED or (packet.domain and not conn.sni):
             await self.connection_tracker.classify(
                 conn,
                 app=packet.app_type,
